@@ -1,13 +1,24 @@
 
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for
+import os
 import sqlite3
 from pathlib import Path
 from functools import wraps
+
+from flask import (
+    Flask, render_template, request, jsonify,
+    session, redirect, url_for
+)
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.secret_key = "change-this-demo-secret-key"
 
+# Secure secret key for hosting
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    "local-development-key-change-before-deployment"
+)
+
+# Database location
 DB_PATH = Path(__file__).with_name("library.db")
 
 
@@ -19,6 +30,7 @@ def connect_db():
 
 def init_db():
     with connect_db() as conn:
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS books (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,6 +62,7 @@ def init_db():
             )
         """)
 
+        # Create demo accounts only if they do not exist
         accounts = [
             ("admin", "admin123", "admin"),
             ("student", "student123", "student")
@@ -62,12 +75,19 @@ def init_db():
             ).fetchone()
 
             if not existing:
-                conn.execute(
-                    "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
-                    (username, generate_password_hash(password), role)
-                )
+                conn.execute("""
+                    INSERT INTO users (username, password, role)
+                    VALUES (?, ?, ?)
+                """, (
+                    username,
+                    generate_password_hash(password),
+                    role
+                ))
 
-        count = conn.execute("SELECT COUNT(*) FROM books").fetchone()[0]
+        # Insert sample books only when database is empty
+        count = conn.execute(
+            "SELECT COUNT(*) FROM books"
+        ).fetchone()[0]
 
         if count == 0:
             sample_books = [
@@ -80,7 +100,8 @@ def init_db():
 
             conn.executemany("""
                 INSERT INTO books
-                (title, author, subject, edition, total_copies, borrowed, rack)
+                (title, author, subject, edition,
+                 total_copies, borrowed, rack)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, sample_books)
 
@@ -90,7 +111,9 @@ def login_required(function):
     def wrapper(*args, **kwargs):
         if "user_id" not in session:
             return jsonify({"error": "Please login first"}), 401
+
         return function(*args, **kwargs)
+
     return wrapper
 
 
@@ -104,6 +127,7 @@ def admin_required(function):
             return jsonify({"error": "Admin access required"}), 403
 
         return function(*args, **kwargs)
+
     return wrapper
 
 
@@ -124,16 +148,18 @@ def login():
         return render_template("login.html")
 
     data = request.get_json(silent=True) or request.form
+
     username = data.get("username", "").strip()
     password = data.get("password", "")
 
     with connect_db() as conn:
-        user = conn.execute(
-            "SELECT * FROM users WHERE username = ?",
-            (username,)
-        ).fetchone()
+        user = conn.execute("""
+            SELECT * FROM users
+            WHERE username = ?
+        """, (username,)).fetchone()
 
     if user and check_password_hash(user["password"], password):
+
         session["user_id"] = user["id"]
         session["username"] = user["username"]
         session["role"] = user["role"]
@@ -169,9 +195,10 @@ def current_user():
 @login_required
 def get_books():
     with connect_db() as conn:
-        books = conn.execute(
-            "SELECT * FROM books ORDER BY id DESC"
-        ).fetchall()
+        books = conn.execute("""
+            SELECT * FROM books
+            ORDER BY id DESC
+        """).fetchall()
 
     return jsonify([dict(book) for book in books])
 
@@ -189,49 +216,71 @@ def add_book():
 
     try:
         total_copies = int(data.get("total_copies", 1))
+
         if total_copies < 1:
             raise ValueError
+
     except (TypeError, ValueError):
-        return jsonify({"error": "Enter a valid number of copies"}), 400
+        return jsonify({
+            "error": "Enter a valid number of copies"
+        }), 400
 
     if not title or not author:
-        return jsonify({"error": "Title and author are required"}), 400
+        return jsonify({
+            "error": "Title and author are required"
+        }), 400
 
     with connect_db() as conn:
         conn.execute("""
             INSERT INTO books
-            (title, author, subject, edition, total_copies, borrowed, rack)
+            (title, author, subject, edition,
+             total_copies, borrowed, rack)
             VALUES (?, ?, ?, ?, ?, 0, ?)
-        """, (title, author, subject, edition, total_copies, rack))
+        """, (
+            title, author, subject, edition,
+            total_copies, rack
+        ))
 
-    return jsonify({"success": True, "message": "Book added successfully"})
+    return jsonify({
+        "success": True,
+        "message": "Book added successfully"
+    })
 
 
 @app.route("/api/books/<int:book_id>/borrow", methods=["POST"])
 @login_required
 def borrow_book(book_id):
+
     if session.get("role") != "student":
-        return jsonify({"error": "Only students can issue books"}), 403
+        return jsonify({
+            "error": "Only students can issue books"
+        }), 403
 
     with connect_db() as conn:
-        book = conn.execute(
-            "SELECT * FROM books WHERE id = ?",
-            (book_id,)
-        ).fetchone()
+
+        book = conn.execute("""
+            SELECT * FROM books WHERE id = ?
+        """, (book_id,)).fetchone()
 
         if not book:
             return jsonify({"error": "Book not found"}), 404
 
         if book["borrowed"] >= book["total_copies"]:
-            return jsonify({"error": "No copies available"}), 400
+            return jsonify({
+                "error": "No copies available"
+            }), 400
 
         active_loan = conn.execute("""
             SELECT id FROM loans
-            WHERE user_id = ? AND book_id = ? AND returned = 0
+            WHERE user_id = ?
+            AND book_id = ?
+            AND returned = 0
         """, (session["user_id"], book_id)).fetchone()
 
         if active_loan:
-            return jsonify({"error": "You already issued this book"}), 400
+            return jsonify({
+                "error": "You already issued this book"
+            }), 400
 
         conn.execute("""
             INSERT INTO loans (user_id, book_id, returned)
@@ -239,41 +288,65 @@ def borrow_book(book_id):
         """, (session["user_id"], book_id))
 
         conn.execute("""
-            UPDATE books SET borrowed = borrowed + 1
+            UPDATE books
+            SET borrowed = borrowed + 1
             WHERE id = ?
         """, (book_id,))
 
-    return jsonify({"success": True, "message": "Book issued successfully"})
+    return jsonify({
+        "success": True,
+        "message": "Book issued successfully"
+    })
 
 
 @app.route("/api/books/<int:book_id>/return", methods=["POST"])
 @login_required
 def return_book(book_id):
+
     if session.get("role") != "student":
-        return jsonify({"error": "Only students can return books"}), 403
+        return jsonify({
+            "error": "Only students can return books"
+        }), 403
 
     with connect_db() as conn:
+
         loan = conn.execute("""
             SELECT id FROM loans
-            WHERE user_id = ? AND book_id = ? AND returned = 0
+            WHERE user_id = ?
+            AND book_id = ?
+            AND returned = 0
         """, (session["user_id"], book_id)).fetchone()
 
         if not loan:
-            return jsonify({"error": "No active issue found for this book"}), 400
-
-        conn.execute(
-            "UPDATE loans SET returned = 1 WHERE id = ?",
-            (loan["id"],)
-        )
+            return jsonify({
+                "error": "No active issue found for this book"
+            }), 400
 
         conn.execute("""
-            UPDATE books SET borrowed = borrowed - 1
+            UPDATE loans
+            SET returned = 1
+            WHERE id = ?
+        """, (loan["id"],))
+
+        conn.execute("""
+            UPDATE books
+            SET borrowed = borrowed - 1
             WHERE id = ? AND borrowed > 0
         """, (book_id,))
 
-    return jsonify({"success": True, "message": "Book returned successfully"})
+    return jsonify({
+        "success": True,
+        "message": "Book returned successfully"
+    })
+
+
+# Initialize database when the application starts
+init_db()
 
 
 if __name__ == "__main__":
-    init_db()
-    app.run(debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
