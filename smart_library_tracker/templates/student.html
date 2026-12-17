@@ -1,0 +1,165 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Dashboard - Smart Library Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    .welcome {
+      background: #eaf1ff;
+      padding: 24px;
+      margin: 24px auto;
+      border-radius: 14px;
+    }
+    .logout-btn {
+      background: #b42318;
+      color: white;
+      border: 0;
+      padding: 10px 18px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">COLLEGE LIBRARY</p>
+      <h1>Student Dashboard</h1>
+      <p class="subtitle">Search books and manage your borrowed books.</p>
+    </div>
+    <div class="header-icon">📚</div>
+  </header>
+
+  <main class="container">
+    <section class="welcome">
+      <h2>Welcome, Student!</h2>
+      <p>Find your required books and check availability.</p>
+      <button class="logout-btn" onclick="logout()">Logout</button>
+    </section>
+
+    <section class="stats">
+      <article class="stat-card"><span>Total titles</span><strong id="totalTitles">0</strong></article>
+      <article class="stat-card"><span>Total copies</span><strong id="totalCopies">0</strong></article>
+      <article class="stat-card"><span>Available copies</span><strong id="availableCopies">0</strong></article>
+      <article class="stat-card"><span>Borrowed copies</span><strong id="borrowedCopies">0</strong></article>
+    </section>
+
+    <section class="toolbar">
+      <div>
+        <h2>Find a Book</h2>
+        <p>Search by title, author, subject or edition.</p>
+      </div>
+      <input id="searchInput" type="search" placeholder="Search books...">
+    </section>
+
+    <section id="bookList" class="book-grid">
+      <p class="empty">Loading books...</p>
+    </section>
+
+    <p id="message" aria-live="polite"></p>
+  </main>
+
+  <script>
+    const bookList = document.getElementById("bookList");
+    const searchInput = document.getElementById("searchInput");
+    const message = document.getElementById("message");
+
+    function safe(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    async function loadBooks() {
+      try {
+        const response = await fetch(
+          "/api/books?search=" + encodeURIComponent(searchInput.value.trim())
+        );
+
+        if (!response.ok) throw new Error("Could not load books.");
+
+        const books = await response.json();
+
+        document.getElementById("totalTitles").textContent = books.length;
+        document.getElementById("totalCopies").textContent =
+          books.reduce((sum, b) => sum + b.total, 0);
+        document.getElementById("availableCopies").textContent =
+          books.reduce((sum, b) => sum + b.available, 0);
+        document.getElementById("borrowedCopies").textContent =
+          books.reduce((sum, b) => sum + b.borrowed, 0);
+
+        if (!books.length) {
+          bookList.innerHTML = '<p class="empty">No matching books found.</p>';
+          return;
+        }
+
+        bookList.innerHTML = books.map(book => `
+          <article class="book-card">
+            <div class="book-top">
+              <div>
+                <h3>${safe(book.title)}</h3>
+                <p class="meta">By ${safe(book.author)}</p>
+                <p class="meta">${safe(book.subject)} · ${safe(book.edition)}</p>
+              </div>
+              <span class="status ${book.available > 0 ? "available" : "unavailable"}">
+                ${book.available > 0 ? "Available" : "Out of stock"}
+              </span>
+            </div>
+            <div class="stock-row">
+              <span class="stock-pill">Total: ${book.total}</span>
+              <span class="stock-pill">Available: ${book.available}</span>
+              <span class="stock-pill">Rack: ${safe(book.rack)}</span>
+            </div>
+            <div class="actions">
+              <button ${book.available > 0 ? "" : "disabled"}
+                onclick="borrowBook(${book.id})">Request / Issue Book</button>
+              <button class="secondary"
+                onclick="returnBook(${book.id})">Return Book</button>
+            </div>
+          </article>
+        `).join("");
+
+      } catch (error) {
+        bookList.innerHTML =
+          '<p class="empty">Could not connect to the backend.</p>';
+      }
+    }
+
+    async function borrowBook(id) {
+      await bookAction(id, "borrow");
+    }
+
+    async function returnBook(id) {
+      await bookAction(id, "return");
+    }
+
+    async function bookAction(id, action) {
+      try {
+        const response = await fetch(`/api/books/${id}/${action}`, {
+          method: "POST"
+        });
+        const result = await response.json();
+
+        message.textContent = result.message || result.error;
+        message.style.color = response.ok ? "green" : "red";
+
+        if (response.ok) await loadBooks();
+      } catch (error) {
+        message.textContent = "Could not connect to server.";
+      }
+    }
+
+    async function logout() {
+      const response = await fetch("/logout", { method: "POST" });
+      if (response.ok) window.location.href = "/login";
+    }
+
+    searchInput.addEventListener("input", loadBooks);
+    loadBooks();
+  </script>
+</body>
+</html>

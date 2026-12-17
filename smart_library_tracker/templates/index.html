@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Library Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">COLLEGE LIBRARY</p>
+      <h1>Smart Library Tracker</h1>
+      <p class="subtitle">Find books, check editions and view live availability.</p>
+    </div>
+    <div class="header-icon">📚</div>
+  </header>
+
+  <main class="container">
+    <section class="stats">
+      <article class="stat-card"><span>Total titles</span><strong id="totalTitles">0</strong></article>
+      <article class="stat-card"><span>Total copies</span><strong id="totalCopies">0</strong></article>
+      <article class="stat-card"><span>Available copies</span><strong id="availableCopies">0</strong></article>
+      <article class="stat-card"><span>Borrowed copies</span><strong id="borrowedCopies">0</strong></article>
+    </section>
+
+    <section class="toolbar">
+      <div>
+        <h2>Find a book</h2>
+        <p>Search by title, author, subject or edition.</p>
+      </div>
+      <input id="searchInput" type="search" placeholder="Example: SQL, Python, Maths...">
+    </section>
+
+    <section id="bookList" class="book-grid">
+      <p class="empty">Loading books...</p>
+    </section>
+
+    <section class="admin-panel">
+      <div>
+        <h2> Librarian – Add a book</h2>
+        <p>Add a title and its edition-wise stock details.</p>
+      </div>
+      <form id="addBookForm" class="book-form">
+        <input name="title" placeholder="Book title" required>
+        <input name="author" placeholder="Author" required>
+        <input name="subject" placeholder="Subject (SQL / Maths)" required>
+        <input name="edition" placeholder="Edition (4th Edition)" required>
+        <input name="total" type="number" min="1" placeholder="Total copies" required>
+        <input name="rack" placeholder="Rack (A-02)" required>
+        <button type="submit">Add book</button>
+      </form>
+      <p id="formMessage" class="message" aria-live="polite"></p>
+    </section>
+    <p class="note">Demo project: sample records are stored in a local SQLite database on this computer.</p>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

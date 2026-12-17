@@ -1,0 +1,87 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Library Login</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f2f5fc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .login-box {
+            background: white;
+            padding: 35px;
+            border-radius: 14px;
+            width: 320px;
+            box-shadow: 0 5px 20px #0002;
+        }
+        h2 { text-align: center; color: #3457d5; }
+        input, button {
+            width: 100%;
+            padding: 12px;
+            margin-top: 14px;
+            box-sizing: border-box;
+            border-radius: 7px;
+        }
+        input { border: 1px solid #ddd; }
+        button {
+            background: #3457d5;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        #message { color: #b42318; text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h2>Smart Library Tracker</h2>
+        <p>Login to continue</p>
+
+        <form id="loginForm">
+            <input name="username" placeholder="Username" required>
+            <input name="password" type="password"
+                   placeholder="Password" required>
+            <button type="submit">Login</button>
+        </form>
+
+        <p id="message"></p>
+    </div>
+
+    <script>
+        document.getElementById("loginForm").addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const formData = new FormData(event.target);
+            const data = Object.fromEntries(formData.entries());
+
+            try {
+                const response = await fetch("/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    window.location.href = "/";
+                } else {
+                    document.getElementById("message").textContent =
+                        result.error || "Login failed.";
+                }
+            } catch (error) {
+                document.getElementById("message").textContent =
+                    "Could not connect to server.";
+            }
+        });
+    </script>
+</body>
+</html>
