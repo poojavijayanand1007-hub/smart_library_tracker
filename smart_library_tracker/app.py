@@ -10,14 +10,28 @@ from flask import (
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 
+
+# ---------------- APP CONFIGURATION ----------------
+
 app = Flask(__name__)
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    "local-development-key-change-before-deployment"
+
+secret_key = os.environ.get("SECRET_KEY")
+
+if os.environ.get("RENDER") and not secret_key:
+    raise RuntimeError("SECRET_KEY environment variable is required")
+
+app.secret_key = secret_key or os.urandom(32)
+
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER"))
 )
 
 DB_PATH = Path(__file__).with_name("library.db")
 
+
+# ---------------- DATABASE CONNECTION ----------------
 
 def connect_db():
     conn = sqlite3.connect(DB_PATH)
@@ -25,10 +39,25 @@ def connect_db():
     return conn
 
 
+# ---------------- DATABASE INITIALIZATION ----------------
+
 def init_db():
+    admin_username = os.environ.get("ADMIN_USERNAME", "admin").strip()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+
+    student_username = os.environ.get("STUDENT_USERNAME", "student").strip()
+    student_password = os.environ.get("STUDENT_PASSWORD", "")
+
+    if not admin_password or not student_password:
+        raise RuntimeError(
+            "Set ADMIN_PASSWORD and STUDENT_PASSWORD environment variables"
+        )
+
+    if not admin_username or not student_username:
+        raise RuntimeError("Usernames cannot be empty")
+
     with connect_db() as conn:
 
-        # Create tables if they do not exist.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS books (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,27 +89,31 @@ def init_db():
             )
         """)
 
-        # Ensure default accounts exist.
+        # Create or securely update the administrator account.
         accounts = [
-            ("admin", "admin123", "admin"),
-            ("student", "student123", "student")
+            (admin_username, admin_password, "admin"),
+            (student_username, student_password, "student")
         ]
 
         for username, password, role in accounts:
+            password_hash = generate_password_hash(password)
+
             existing = conn.execute(
                 "SELECT id FROM users WHERE username = ?",
                 (username,)
             ).fetchone()
 
-            if not existing:
+            if existing:
+                conn.execute("""
+                    UPDATE users
+                    SET password = ?, role = ?
+                    WHERE username = ?
+                """, (password_hash, role, username))
+            else:
                 conn.execute("""
                     INSERT INTO users (username, password, role)
                     VALUES (?, ?, ?)
-                """, (
-                    username,
-                    generate_password_hash(password),
-                    role
-                ))
+                """, (username, password_hash, role))
 
         # Add sample books only if the database is empty.
         count = conn.execute(
@@ -103,12 +136,16 @@ def init_db():
             """, sample_books)
 
 
+# ---------------- LOGIN DECORATORS ----------------
+
 def login_required(function):
     @wraps(function)
     def wrapper(*args, **kwargs):
         if "user_id" not in session:
             return jsonify({"error": "Please login first"}), 401
+
         return function(*args, **kwargs)
+
     return wrapper
 
 
@@ -122,8 +159,11 @@ def admin_required(function):
             return jsonify({"error": "Admin access required"}), 403
 
         return function(*args, **kwargs)
+
     return wrapper
 
+
+# ---------------- HOME PAGE ----------------
 
 @app.route("/")
 def home():
@@ -135,6 +175,8 @@ def home():
 
     return render_template("student.html")
 
+
+# ---------------- LOGIN ----------------
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -153,6 +195,8 @@ def login():
         ).fetchone()
 
     if user and check_password_hash(user["password"], password):
+        session.clear()
+
         session["user_id"] = user["id"]
         session["username"] = user["username"]
         session["role"] = user["role"]
@@ -168,12 +212,16 @@ def login():
     }), 401
 
 
+# ---------------- LOGOUT ----------------
+
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
     session.clear()
     return jsonify({"success": True})
 
+
+# ---------------- CURRENT USER ----------------
 
 @app.route("/api/me")
 @login_required
@@ -183,6 +231,8 @@ def current_user():
         "role": session["role"]
     })
 
+
+# ---------------- GET BOOKS ----------------
 
 @app.route("/api/books", methods=["GET"])
 @login_required
@@ -206,6 +256,8 @@ def get_books():
     return jsonify([dict(book) for book in books])
 
 
+# ---------------- ADD BOOK ----------------
+
 @app.route("/api/books", methods=["POST"])
 @admin_required
 def add_book():
@@ -219,13 +271,19 @@ def add_book():
 
     try:
         total = int(data.get("total", data.get("total_copies", 1)))
+
         if total < 1:
             raise ValueError
+
     except (TypeError, ValueError):
-        return jsonify({"error": "Enter a valid number of copies"}), 400
+        return jsonify({
+            "error": "Enter a valid number of copies"
+        }), 400
 
     if not title or not author:
-        return jsonify({"error": "Title and author are required"}), 400
+        return jsonify({
+            "error": "Title and author are required"
+        }), 400
 
     with connect_db() as conn:
         conn.execute("""
@@ -240,6 +298,8 @@ def add_book():
     })
 
 
+# ---------------- UPDATE BOOK ----------------
+
 @app.route("/api/books/<int:book_id>", methods=["PUT"])
 @admin_required
 def update_book(book_id):
@@ -253,13 +313,19 @@ def update_book(book_id):
 
     try:
         total = int(data.get("total", data.get("total_copies")))
+
         if total < 1:
             raise ValueError
+
     except (TypeError, ValueError):
-        return jsonify({"error": "Enter a valid total copy count"}), 400
+        return jsonify({
+            "error": "Enter a valid total copy count"
+        }), 400
 
     if not title or not author:
-        return jsonify({"error": "Title and author are required"}), 400
+        return jsonify({
+            "error": "Title and author are required"
+        }), 400
 
     with connect_db() as conn:
         book = conn.execute(
@@ -290,6 +356,8 @@ def update_book(book_id):
         "message": "Book updated successfully"
     })
 
+
+# ---------------- DELETE BOOK ----------------
 
 @app.route("/api/books/<int:book_id>", methods=["DELETE"])
 @admin_required
@@ -324,11 +392,15 @@ def delete_book(book_id):
     })
 
 
+# ---------------- BORROW BOOK ----------------
+
 @app.route("/api/books/<int:book_id>/borrow", methods=["POST"])
 @login_required
 def borrow_book(book_id):
     if session.get("role") != "student":
-        return jsonify({"error": "Only students can issue books"}), 403
+        return jsonify({
+            "error": "Only students can issue books"
+        }), 403
 
     with connect_db() as conn:
         book = conn.execute(
@@ -358,7 +430,8 @@ def borrow_book(book_id):
         """, (session["user_id"], book_id))
 
         conn.execute("""
-            UPDATE books SET borrowed = borrowed + 1
+            UPDATE books
+            SET borrowed = borrowed + 1
             WHERE id = ?
         """, (book_id,))
 
@@ -368,11 +441,15 @@ def borrow_book(book_id):
     })
 
 
+# ---------------- RETURN BOOK ----------------
+
 @app.route("/api/books/<int:book_id>/return", methods=["POST"])
 @login_required
 def return_book(book_id):
     if session.get("role") != "student":
-        return jsonify({"error": "Only students can return books"}), 403
+        return jsonify({
+            "error": "Only students can return books"
+        }), 403
 
     with connect_db() as conn:
         loan = conn.execute("""
@@ -391,7 +468,8 @@ def return_book(book_id):
         )
 
         conn.execute("""
-            UPDATE books SET borrowed = borrowed - 1
+            UPDATE books
+            SET borrowed = borrowed - 1
             WHERE id = ? AND borrowed > 0
         """, (book_id,))
 
@@ -400,6 +478,8 @@ def return_book(book_id):
         "message": "Book returned successfully"
     })
 
+
+# ---------------- START APPLICATION ----------------
 
 init_db()
 
