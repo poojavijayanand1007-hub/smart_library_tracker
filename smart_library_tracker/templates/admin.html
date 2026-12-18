@@ -20,14 +20,17 @@
       gap: 15px;
       flex-wrap: wrap;
     }
-    .logout-btn {
-      background: #b42318;
+    .logout-btn, .edit-btn, .delete-btn {
       color: white;
       border: 0;
-      padding: 10px 18px;
-      border-radius: 8px;
+      padding: 9px 14px;
+      border-radius: 7px;
       cursor: pointer;
+      margin: 3px;
     }
+    .logout-btn { background: #b42318; }
+    .edit-btn { background: #3457d5; }
+    .delete-btn { background: #b42318; }
     .admin-panel { margin-top: 25px; }
     .book-table {
       width: 100%;
@@ -47,205 +50,287 @@
 </head>
 <body>
 
-  <header class="topbar">
-    <div>
-      <p class="eyebrow">COLLEGE LIBRARY</p>
-      <h1>Admin Dashboard</h1>
-      <p class="subtitle">Manage books and library stock.</p>
+<header class="topbar">
+  <div>
+    <p class="eyebrow">COLLEGE LIBRARY</p>
+    <h1>Admin Dashboard</h1>
+    <p class="subtitle">Manage books and library stock.</p>
+  </div>
+  <div class="header-icon">📚</div>
+</header>
+
+<main class="container">
+
+  <section class="admin-welcome">
+    <div class="admin-actions">
+      <div>
+        <h2>Welcome, Admin!</h2>
+        <p>Manage your college library records here.</p>
+      </div>
+      <button class="logout-btn" onclick="logout()">Logout</button>
     </div>
-    <div class="header-icon">📚</div>
-  </header>
+  </section>
 
-  <main class="container">
+  <section class="stats">
+    <article class="stat-card">
+      <span>Total titles</span>
+      <strong id="totalTitles">0</strong>
+    </article>
+    <article class="stat-card">
+      <span>Total copies</span>
+      <strong id="totalCopies">0</strong>
+    </article>
+    <article class="stat-card">
+      <span>Available copies</span>
+      <strong id="availableCopies">0</strong>
+    </article>
+    <article class="stat-card">
+      <span>Borrowed copies</span>
+      <strong id="borrowedCopies">0</strong>
+    </article>
+  </section>
 
-    <section class="admin-welcome">
-      <div class="admin-actions">
-        <div>
-          <h2>Welcome, Admin!</h2>
-          <p>Manage your college library records here.</p>
-        </div>
-        <button class="logout-btn" onclick="logout()">Logout</button>
-      </div>
-    </section>
+  <section class="admin-panel">
+    <h2>Add a New Book</h2>
+    <p>Enter the book details below.</p>
 
-    <section class="stats">
-      <article class="stat-card">
-        <span>Total titles</span>
-        <strong id="totalTitles">0</strong>
-      </article>
-      <article class="stat-card">
-        <span>Total copies</span>
-        <strong id="totalCopies">0</strong>
-      </article>
-      <article class="stat-card">
-        <span>Available copies</span>
-        <strong id="availableCopies">0</strong>
-      </article>
-      <article class="stat-card">
-        <span>Borrowed copies</span>
-        <strong id="borrowedCopies">0</strong>
-      </article>
-    </section>
+    <form id="addBookForm" class="book-form">
+      <input name="title" placeholder="Book title" required>
+      <input name="author" placeholder="Author" required>
+      <input name="subject" placeholder="Subject" required>
+      <input name="edition" placeholder="Edition" required>
+      <input name="total" type="number" min="1"
+             placeholder="Total copies" required>
+      <input name="rack" placeholder="Rack number" required>
+      <button type="submit">Add Book</button>
+    </form>
 
-    <section class="admin-panel">
-      <h2>Add a New Book</h2>
-      <p>Enter the book details below.</p>
+    <p id="message" aria-live="polite"></p>
+  </section>
 
-      <form id="addBookForm" class="book-form">
-        <input name="title" placeholder="Book title" required>
-        <input name="author" placeholder="Author" required>
-        <input name="subject" placeholder="Subject" required>
-        <input name="edition" placeholder="Edition" required>
-        <input name="total" type="number" min="1"
-               placeholder="Total copies" required>
-        <input name="rack" placeholder="Rack number" required>
-        <button type="submit">Add Book</button>
-      </form>
+  <section class="admin-panel">
+    <h2>Library Book Records</h2>
+    <input id="searchInput" type="search"
+           placeholder="Search books...">
 
-      <p id="message" aria-live="polite"></p>
-    </section>
-
-    <section class="admin-panel">
-      <h2>Library Book Records</h2>
-      <input id="searchInput" type="search"
-             placeholder="Search books...">
-
-      <div class="table-wrap">
-        <table class="book-table">
-          <thead>
-            <tr>
-              <th>Title</th>
-              <th>Author</th>
-              <th>Subject</th>
-              <th>Edition</th>
-              <th>Total</th>
-              <th>Available</th>
-              <th>Borrowed</th>
-              <th>Rack</th>
-            </tr>
-          </thead>
-          <tbody id="bookTableBody">
-            <tr><td colspan="8">Loading books...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-  </main>
-
-  <script>
-    const form = document.getElementById("addBookForm");
-    const message = document.getElementById("message");
-    const searchInput = document.getElementById("searchInput");
-
-    function safe(value) {
-      return String(value).replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-      })[char]);
-    }
-
-    async function loadBooks() {
-      try {
-        const response = await fetch(
-          "/api/books?search=" +
-          encodeURIComponent(searchInput.value.trim())
-        );
-
-        if (!response.ok) {
-          throw new Error("Could not load books.");
-        }
-
-        const books = await response.json();
-
-        document.getElementById("totalTitles").textContent =
-          books.length;
-
-        document.getElementById("totalCopies").textContent =
-          books.reduce((sum, book) => sum + book.total, 0);
-
-        document.getElementById("availableCopies").textContent =
-          books.reduce((sum, book) => sum + book.available, 0);
-
-        document.getElementById("borrowedCopies").textContent =
-          books.reduce((sum, book) => sum + book.borrowed, 0);
-
-        const tbody = document.getElementById("bookTableBody");
-
-        if (books.length === 0) {
-          tbody.innerHTML =
-            '<tr><td colspan="8">No books found.</td></tr>';
-          return;
-        }
-
-        tbody.innerHTML = books.map(book => `
+    <div class="table-wrap">
+      <table class="book-table">
+        <thead>
           <tr>
-            <td>${safe(book.title)}</td>
-            <td>${safe(book.author)}</td>
-            <td>${safe(book.subject)}</td>
-            <td>${safe(book.edition)}</td>
-            <td>${book.total}</td>
-            <td>${book.available}</td>
-            <td>${book.borrowed}</td>
-            <td>${safe(book.rack)}</td>
+            <th>Title</th>
+            <th>Author</th>
+            <th>Subject</th>
+            <th>Edition</th>
+            <th>Total</th>
+            <th>Available</th>
+            <th>Borrowed</th>
+            <th>Rack</th>
+            <th>Actions</th>
           </tr>
-        `).join("");
+        </thead>
+        <tbody id="bookTableBody">
+          <tr><td colspan="9">Loading books...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-      } catch (error) {
-        document.getElementById("bookTableBody").innerHTML =
-          '<tr><td colspan="8">Could not connect to server.</td></tr>';
-      }
+</main>
+
+<script>
+const form = document.getElementById("addBookForm");
+const message = document.getElementById("message");
+const searchInput = document.getElementById("searchInput");
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+async function loadBooks() {
+  const tbody = document.getElementById("bookTableBody");
+
+  try {
+    const response = await fetch(
+      "/api/books?search=" +
+      encodeURIComponent(searchInput.value.trim())
+    );
+
+    if (!response.ok) {
+      throw new Error("Could not load books.");
     }
 
-    form.addEventListener("submit", async function(event) {
-      event.preventDefault();
+    const books = await response.json();
 
-      const data = Object.fromEntries(
-        new FormData(form).entries()
-      );
-      data.total = Number(data.total);
+    document.getElementById("totalTitles").textContent = books.length;
+    document.getElementById("totalCopies").textContent =
+      books.reduce((sum, book) => sum + Number(book.total || 0), 0);
+    document.getElementById("availableCopies").textContent =
+      books.reduce((sum, book) => sum + Number(book.available || 0), 0);
+    document.getElementById("borrowedCopies").textContent =
+      books.reduce((sum, book) => sum + Number(book.borrowed || 0), 0);
 
-      try {
-        const response = await fetch("/api/books", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(data)
-        });
+    if (!books.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="9">No books found.</td></tr>';
+      return;
+    }
 
-        const result = await response.json();
+    tbody.innerHTML = books.map(book => `
+      <tr>
+        <td>${safe(book.title)}</td>
+        <td>${safe(book.author)}</td>
+        <td>${safe(book.subject)}</td>
+        <td>${safe(book.edition)}</td>
+        <td>${Number(book.total || 0)}</td>
+        <td>${Number(book.available || 0)}</td>
+        <td>${Number(book.borrowed || 0)}</td>
+        <td>${safe(book.rack)}</td>
+        <td>
+          <button class="edit-btn" onclick="editBook(${book.id})">
+            Edit
+          </button>
+          <button class="delete-btn" onclick="deleteBook(${book.id})">
+            Delete
+          </button>
+        </td>
+      </tr>
+    `).join("");
 
-        message.textContent = result.message || result.error;
-        message.style.color = response.ok ? "green" : "red";
+  } catch (error) {
+    tbody.innerHTML =
+      '<tr><td colspan="9">Could not connect to server.</td></tr>';
+  }
+}
 
-        if (response.ok) {
-          form.reset();
-          await loadBooks();
-        }
-      } catch (error) {
-        message.textContent = "Could not connect to server.";
-        message.style.color = "red";
-      }
+form.addEventListener("submit", async function(event) {
+  event.preventDefault();
+
+  const data = Object.fromEntries(new FormData(form).entries());
+  data.total = Number(data.total);
+
+  try {
+    const response = await fetch("/api/books", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data)
     });
 
-    searchInput.addEventListener("input", loadBooks);
+    const result = await response.json();
 
-    async function logout() {
-      const response = await fetch("/logout", {
-        method: "POST"
-      });
+    message.textContent = result.message || result.error;
+    message.style.color = response.ok ? "green" : "red";
 
-      if (response.ok) {
-        window.location.href = "/login";
-      } else {
-        alert("Logout failed. Please try again.");
-      }
+    if (response.ok) {
+      form.reset();
+      await loadBooks();
     }
+  } catch (error) {
+    message.textContent = "Could not connect to server.";
+    message.style.color = "red";
+  }
+});
 
-    loadBooks();
-  </script>
+async function editBook(id) {
+  const response = await fetch("/api/books");
+  if (!response.ok) {
+    alert("Could not load book details.");
+    return;
+  }
+
+  const books = await response.json();
+  const book = books.find(item => item.id === id);
+
+  if (!book) {
+    alert("Book not found.");
+    return;
+  }
+
+  const title = prompt("Book title:", book.title);
+  if (title === null) return;
+
+  const author = prompt("Author:", book.author);
+  if (author === null) return;
+
+  const subject = prompt("Subject:", book.subject);
+  if (subject === null) return;
+
+  const edition = prompt("Edition:", book.edition);
+  if (edition === null) return;
+
+  const total = prompt("Total copies:", book.total);
+  if (total === null) return;
+
+  const rack = prompt("Rack number:", book.rack);
+  if (rack === null) return;
+
+  const data = {
+    title: title.trim(),
+    author: author.trim(),
+    subject: subject.trim(),
+    edition: edition.trim(),
+    total: Number(total),
+    rack: rack.trim()
+  };
+
+  if (!data.title || !data.author ||
+      !Number.isInteger(data.total) || data.total < 1) {
+    alert("Enter valid book details.");
+    return;
+  }
+
+  try {
+    const result = await fetch(`/api/books/${id}`, {
+      method: "PUT",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data)
+    });
+
+    const answer = await result.json();
+    alert(answer.message || answer.error);
+
+    if (result.ok) await loadBooks();
+  } catch (error) {
+    alert("Could not connect to server.");
+  }
+}
+
+async function deleteBook(id) {
+  if (!confirm("Are you sure you want to delete this book?")) return;
+
+  try {
+    const response = await fetch(`/api/books/${id}`, {
+      method: "DELETE"
+    });
+
+    const result = await response.json();
+    alert(result.message || result.error);
+
+    if (response.ok) await loadBooks();
+  } catch (error) {
+    alert("Could not connect to server.");
+  }
+}
+
+searchInput.addEventListener("input", loadBooks);
+
+async function logout() {
+  const response = await fetch("/logout", { method: "POST" });
+
+  if (response.ok) {
+    window.location.href = "/login";
+  } else {
+    alert("Logout failed. Please try again.");
+  }
+}
+
+loadBooks();
+</script>
 
 </body>
 </html>
